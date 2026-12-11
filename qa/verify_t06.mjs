@@ -327,6 +327,16 @@ async function main() {
       const compRows = await sbRest(`/rest/v1/todo_completions?todo_id=eq.${tempId}&is_active=eq.true`);
       assert.equal(compRows.body.length, 1, 'todo_completions 활성 행은 정확히 1건이어야 함');
 
+      // T06-C12 완료 취소(reopen) 라이브 RPC 검증
+      const reopenRes = await sbRest('/rest/v1/rpc/rpc_reopen_todo', {
+        method: 'POST',
+        body: JSON.stringify({ p_todo_id: tempId })
+      });
+      assert.equal(reopenRes.ok, true);
+      assert.equal(reopenRes.body.todo.status, 'in_progress');
+      const activeAfterReopen = await sbRest(`/rest/v1/todo_completions?todo_id=eq.${tempId}&is_active=eq.true`);
+      assert.equal(activeAfterReopen.body.length, 0, '되돌리기 후 활성 완료 기록은 0건이어야 함');
+
       // 브라우저 재조회 후 XSS 미실행 + 텍스트 그대로 표시 검증
       await page.reload();
       await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
@@ -338,6 +348,51 @@ async function main() {
       assert.equal(xssCheck.renderedLiteral, true, 'XSS 문자열이 텍스트 그대로 보이지 않음');
     } finally {
       await sbRest(`/rest/v1/todos?id=eq.${tempId}`, { method: 'DELETE' });
+    }
+
+    // 6-2. T06-C08 계획 수정 이력 보존 라이브 RPC 왕복 검증 (생성 v1 -> 수정 v2 -> 정리)
+    const tempPlanCreate = await sbRest('/rest/v1/rpc/rpc_create_or_update_plan', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_plan_id: null,
+        p_title: 'QA 임시 계획 v1',
+        p_category: 'QA 검증',
+        p_period_start: '2026-12-11',
+        p_period_end: '2026-12-12',
+        p_priority: 'medium',
+        p_success_criteria: '최초 성공 기준 v1',
+        p_estimated_minutes: 60
+      })
+    });
+    assert.equal(tempPlanCreate.ok, true);
+    const tempPlanId = tempPlanCreate.body.plan.id;
+    let planRevisionVerified = false;
+    try {
+      const tempPlanUpdate = await sbRest('/rest/v1/rpc/rpc_create_or_update_plan', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_plan_id: tempPlanId,
+          p_title: 'QA 임시 계획 v1',
+          p_category: 'QA 검증',
+          p_period_start: '2026-12-11',
+          p_period_end: '2026-12-13',
+          p_priority: 'high',
+          p_success_criteria: '수정된 성공 기준 v2',
+          p_estimated_minutes: 90,
+          p_change_reason: 'QA 이력 보존 검증'
+        })
+      });
+      assert.equal(tempPlanUpdate.ok, true);
+      assert.equal(tempPlanUpdate.body.plan.id, tempPlanId);
+      assert.equal(tempPlanUpdate.body.plan.version, 2);
+      const revList = await sbRest(`/rest/v1/plan_revisions?plan_id=eq.${tempPlanId}&order=revision_no.asc`);
+      assert.equal(revList.ok, true);
+      assert.equal(revList.body.length, 2);
+      assert.equal(revList.body[1].before_snapshot.estimated_minutes, 60);
+      assert.equal(revList.body[1].before_snapshot.success_criteria, '최초 성공 기준 v1');
+      planRevisionVerified = true;
+    } finally {
+      await sbRest(`/rest/v1/plans?id=eq.${tempPlanId}`, { method: 'DELETE' });
     }
 
     // 7. 1920x1080 뷰포트 확인
@@ -361,6 +416,8 @@ async function main() {
       a11y1366,
       overflow1920,
       revCount,
+      planRevisionVerified,
+      reopenVerified: true,
       exportedKeys: Object.keys(exportedJson),
       securityCheck
     };
