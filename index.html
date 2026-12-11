@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>플랜두씨 다이어리 1 · Plan-Do-See 데이터 연계 (T06)</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230f172a'/%3E%3Crect x='1' y='1' width='14' height='14' fill='%23ffffff'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%231d4ed8'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23facc15'/%3E%3Crect x='3' y='9' width='10' height='2' fill='%230f172a'/%3E%3Crect x='3' y='12' width='7' height='2' fill='%23334155'/%3E%3C/svg%3E"
+  />
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css"
+  />
+  <link rel="stylesheet" href="./styles/app.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-workspace">본문으로 건너뛰기</a>
+
+  <div class="page-shell">
+    <!-- T06-C82 필수 공개 범위 안내 배너 -->
+    <div class="notice-banner pixel-surface" role="note" aria-label="공개 범위 안내">
+      <span class="notice-badge">공개 모드 · 로그인 없음</span>
+      <p class="notice-text">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+    </div>
+
+    <!-- 상단 헤더 -->
+    <header class="top-header pixel-surface">
+      <div class="brand-group">
+        <div class="brand-badge-row">
+          <span class="pixel-badge badge-brand">T06 · PLAN-DO-SEE</span>
+          <span class="pixel-badge badge-neutral" id="kst-today-badge">KST 기준일 계산 중...</span>
+          <span class="pixel-badge badge-neutral" id="db-status-badge" aria-live="polite">서버 DB 연결 확인 중...</span>
+        </div>
+        <h1 class="app-title">플랜두씨 다이어리 1 — 계획 · 실행 · 회고 데이터 연계</h1>
+        <p class="app-subtitle">
+          계획(Plan) 수정 이력 보존 · 할 일(Do) CRUD 및 실행 기록 · 회고(See) 7대 지표와 근거 추적을 서버 데이터베이스(Supabase PostgreSQL)로 영속화합니다.
+        </p>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-outline" id="btn-refresh-db" title="서버 DB에서 최신 상태 다시 불러오기">
+          새로고침 동기화
+        </button>
+        <button type="button" class="btn btn-outline" id="btn-toggle-motion" aria-pressed="false">
+          모션 줄이기
+        </button>
+        <button type="button" class="btn btn-primary-cta" id="btn-export-json">
+          전체 데이터 내보내기 (.json)
+        </button>
+      </div>
+    </header>
+
+    <!-- 상태 알림 영역 -->
+    <div id="status-toast" class="status-toast pixel-surface" role="status" aria-live="polite" hidden></div>
+
+    <!-- 계획(Plan) 영역 -->
+    <section class="plan-section pixel-surface" aria-labelledby="heading-plan">
+      <div class="section-head">
+        <div>
+          <h2 id="heading-plan" class="section-title">1. 계획 (Plan) 및 수정 이력 보존</h2>
+          <p class="section-desc">계획을 수정해도 계획 ID는 유지되며 수정 전 스냅샷이 이력 테이블에 누적 보존됩니다.</p>
+        </div>
+        <div class="section-actions">
+          <button type="button" class="btn btn-brand" id="btn-new-plan">+ 새 계획</button>
+          <button type="button" class="btn btn-outline" id="btn-edit-plan">현재 계획 수정 (이력 보존)</button>
+          <button type="button" class="btn btn-outline" id="btn-toggle-revisions" aria-expanded="false" aria-controls="plan-revisions-panel">
+            수정 이력 비교
+          </button>
+        </div>
+      </div>
+
+      <div id="plan-tabs" class="plan-tabs" role="tablist" aria-label="저장된 계획 목록"></div>
+      <div id="plan-detail-card" class="plan-detail-card"></div>
+
+      <div id="plan-revisions-panel" class="revisions-panel" hidden>
+        <h3 class="sub-title">계획 수정 이력 누적 목록 (원본 v1 → 최신 버전 비교)</h3>
+        <div id="plan-revisions-list" class="revisions-list"></div>
+      </div>
+    </section>
+
+    <!-- 메인 2열 워크스페이스 -->
+    <main id="main-workspace" class="workspace-grid">
+      <!-- 좌측: 할 일 CRUD + 검색/필터/정렬 + 실행 기록 -->
+      <div class="left-column">
+        <section class="panel-card pixel-surface" aria-labelledby="heading-todos">
+          <div class="section-head">
+            <div>
+              <h2 id="heading-todos" class="section-title">2. 할 일 (Do) 관리 · 검색 · 필터 · 정렬</h2>
+              <p class="section-desc" id="sort-indicator-text">현재 정렬 기준: 불러오는 중...</p>
+            </div>
+            <div class="section-actions">
+              <button type="button" class="btn btn-brand" id="btn-new-todo">+ 할 일 추가</button>
+            </div>
+          </div>
+
+          <!-- 검색 · 필터 · 정렬 컨트롤 -->
+          <div class="controls-bar" role="search" aria-label="할 일 검색 및 필터">
+            <label class="field-inline">
+              <span class="field-label">검색</span>
+              <input type="search" id="input-search-todo" placeholder="제목·설명·태그 검색..." autocomplete="off" />
+            </label>
+            <label class="field-inline">
+              <span class="field-label">상태</span>
+              <select id="select-filter-status">
+                <option value="all">전체 상태</option>
+                <option value="in_progress">진행 중</option>
+                <option value="completed">완료</option>
+                <option value="delayed">지연 (미완료·마감 경과)</option>
+                <option value="blocked">막힘 기록 있음</option>
+              </select>
+            </label>
+            <label class="field-inline">
+              <span class="field-label">우선순위</span>
+              <select id="select-filter-priority">
+                <option value="all">전체 우선순위</option>
+                <option value="high">높음</option>
+                <option value="medium">보통</option>
+                <option value="low">낮음</option>
+              </select>
+            </label>
+            <label class="field-inline">
+              <span class="field-label">태그</span>
+              <select id="select-filter-tag">
+                <option value="all">전체 태그</option>
+              </select>
+            </label>
+            <label class="field-inline">
+              <span class="field-label">정렬 기준</span>
+              <select id="select-sort-by">
+                <option value="due_asc">마감일 임박순 (보조: 등록순·ID)</option>
+                <option value="priority_desc">우선순위 높은순 (보조: 등록순·ID)</option>
+                <option value="est_desc">예상 시간 긴순 (보조: 등록순·ID)</option>
+                <option value="created_asc">등록순 (보조: ID)</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-small btn-outline" id="btn-reset-filters">초기화</button>
+          </div>
+
+          <!-- 근거 드릴다운 활성 배너 -->
+          <div id="drilldown-banner" class="drilldown-banner" hidden>
+            <span id="drilldown-banner-text"></span>
+            <button type="button" class="btn btn-small btn-outline" id="btn-clear-drilldown">근거 필터 해제</button>
+          </div>
+
+          <!-- 할 일 목록 -->
+          <div id="todos-list" class="todos-list"></div>
+        </section>
+
+        <!-- 실행 기록 타임라인 -->
+        <section class="panel-card pixel-surface" id="execution-logs-section" aria-labelledby="heading-logs">
+          <div class="section-head">
+            <div>
+              <h2 id="heading-logs" class="section-title">3. 실행 기록 (Do) — 원래 계획 값 불변 보존</h2>
+              <p class="section-desc">실행 기록(시작·종료·실제 소요·막힘 사유)은 별도 테이블에 저장되며 계획/할 일의 예상 시간을 덮어쓰지 않습니다.</p>
+            </div>
+            <div class="section-actions">
+              <button type="button" class="btn btn-outline" id="btn-new-log">+ 실행 기록 추가</button>
+            </div>
+          </div>
+
+          <div id="logs-list" class="logs-list"></div>
+        </section>
+      </div>
+
+      <!-- 우측: 회고(See) 집계 · 근거 드릴다운 · 다음 계획 반영 -->
+      <aside class="right-column" aria-labelledby="heading-review">
+        <section class="panel-card pixel-surface">
+          <div class="section-head">
+            <div>
+              <h2 id="heading-review" class="section-title">4. 회고 (See) 집계 · 근거 추적</h2>
+              <p class="section-desc">집계 값 카드를 선택하면 해당 수치를 만든 실제 근거 기록으로 즉시 이동합니다.</p>
+            </div>
+          </div>
+
+          <div id="metrics-grid" class="metrics-grid" role="group" aria-label="회고 7대 집계 지표"></div>
+
+          <div class="review-form-box">
+            <h3 class="sub-title">회고 기록 및 다음 계획 반영 개선점</h3>
+            <form id="form-review" class="stack-form">
+              <label class="field-block">
+                <span class="field-label">회고 소감 (계획 대비 실제 편차 분석)</span>
+                <textarea id="input-review-note" rows="3" placeholder="예: 예상 대비 지연/막힘이 발생한 원인을 정리하세요." required></textarea>
+              </label>
+              <label class="field-block">
+                <span class="field-label">다음 계획에 반영할 개선점 (1건)</span>
+                <textarea id="input-next-improvement" rows="2" placeholder="예: DB 제약조건 작업은 초기 예상 시간 대비 +30% 여유를 배정한다." required></textarea>
+              </label>
+              <div class="form-row-actions">
+                <button type="submit" class="btn btn-brand" id="btn-save-review">회고·개선점 저장</button>
+                <button type="button" class="btn btn-primary-cta" id="btn-apply-next-plan">이 개선점으로 다음 계획 생성</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="linked-plans-box" class="linked-plans-box">
+            <h3 class="sub-title">다음 계획 반영 추적</h3>
+            <div id="linked-plans-list" class="linked-plans-list"></div>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="app-footer pixel-surface">
+      <p>
+        계약 정본: <code>contracts/pds-schema-v2.json</code> · 기준 시간대: <code>Asia/Seoul (UTC+09:00)</code> · 시간 단위: <code>분 (min)</code> ·
+        브라우저 코드에는 공개용 <code>Publishable (anon)</code> 키만 사용하며 비밀키·타인 개인정보를 저장하지 않습니다.
+      </p>
+    </footer>
+  </div>
+
+  <!-- 모달 1: 계획 생성 / 수정 -->
+  <dialog id="dialog-plan" class="pixel-dialog" aria-labelledby="dialog-plan-title">
+    <form id="form-plan" class="dialog-form" method="dialog">
+      <div class="dialog-head">
+        <h3 id="dialog-plan-title" class="dialog-title">계획 등록</h3>
+        <button type="button" class="btn btn-small btn-outline" data-close-dialog="dialog-plan">닫기</button>
+      </div>
+      <input type="hidden" id="plan-form-id" />
+      <input type="hidden" id="plan-form-source-plan-id" />
+      <input type="hidden" id="plan-form-source-review-id" />
+      <div id="plan-form-improvement-box" class="improvement-preview" hidden>
+        <span class="field-label">반영될 회고 개선점</span>
+        <p id="plan-form-improvement-text"></p>
+      </div>
+      <label class="field-block">
+        <span class="field-label">계획 제목 *</span>
+        <input type="text" id="plan-input-title" required placeholder="현재 실제로 진행 중인 일 제목" />
+      </label>
+      <div class="field-grid-2">
+        <label class="field-block">
+          <span class="field-label">분류</span>
+          <input type="text" id="plan-input-category" value="ALEPH 진행" placeholder="운동·공부·업무·ALEPH 진행" />
+        </label>
+        <label class="field-block">
+          <span class="field-label">우선순위 *</span>
+          <select id="plan-input-priority">
+            <option value="high">높음</option>
+            <option value="medium">보통</option>
+            <option value="low">낮음</option>
+          </select>
+        </label>
+      </div>
+      <div class="field-grid-3">
+        <label class="field-block">
+          <span class="field-label">시작일 (KST) *</span>
+          <input type="date" id="plan-input-start" required />
+        </label>
+        <label class="field-block">
+          <span class="field-label">종료일 (KST) *</span>
+          <input type="date" id="plan-input-end" required />
+        </label>
+        <label class="field-block">
+          <span class="field-label">예상 시간 (분) *</span>
+          <input type="number" id="plan-input-est" min="0" step="5" required />
+        </label>
+      </div>
+      <label class="field-block">
+        <span class="field-label">성공 기준 *</span>
+        <textarea id="plan-input-criteria" rows="2" required placeholder="무엇이 확인되면 성공인지 구체적으로 작성"></textarea>
+      </label>
+      <label class="field-block" id="plan-reason-row" hidden>
+        <span class="field-label">수정 사유 (이력 기록용)</span>
+        <input type="text" id="plan-input-reason" placeholder="예: 검증 공수 추가로 예상 시간 상향" />
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" data-close-dialog="dialog-plan">취소</button>
+        <button type="submit" class="btn btn-primary-cta">서버 DB에 저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 모달 2: 할 일 생성 / 수정 -->
+  <dialog id="dialog-todo" class="pixel-dialog" aria-labelledby="dialog-todo-title">
+    <form id="form-todo" class="dialog-form" method="dialog">
+      <div class="dialog-head">
+        <h3 id="dialog-todo-title" class="dialog-title">할 일 등록</h3>
+        <button type="button" class="btn btn-small btn-outline" data-close-dialog="dialog-todo">닫기</button>
+      </div>
+      <input type="hidden" id="todo-form-id" />
+      <label class="field-block">
+        <span class="field-label">할 일 제목 *</span>
+        <input type="text" id="todo-input-title" required placeholder="구체적인 실행 항목" />
+      </label>
+      <label class="field-block">
+        <span class="field-label">설명</span>
+        <textarea id="todo-input-desc" rows="2" placeholder="세부 작업 내용 (선택)"></textarea>
+      </label>
+      <div class="field-grid-3">
+        <label class="field-block">
+          <span class="field-label">마감일 (KST) *</span>
+          <input type="date" id="todo-input-due" required />
+        </label>
+        <label class="field-block">
+          <span class="field-label">우선순위 *</span>
+          <select id="todo-input-priority">
+            <option value="high">높음</option>
+            <option value="medium" selected>보통</option>
+            <option value="low">낮음</option>
+          </select>
+        </label>
+        <label class="field-block">
+          <span class="field-label">예상 시간 (분) *</span>
+          <input type="number" id="todo-input-est" min="0" step="5" value="30" required />
+        </label>
+      </div>
+      <label class="field-block">
+        <span class="field-label">태그 (쉼표로 구분)</span>
+        <input type="text" id="todo-input-tags" placeholder="예: DB, 스키마, 보안" />
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" data-close-dialog="dialog-todo">취소</button>
+        <button type="submit" class="btn btn-primary-cta">할 일 저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 모달 3: 실행 기록 등록 -->
+  <dialog id="dialog-log" class="pixel-dialog" aria-labelledby="dialog-log-title">
+    <form id="form-log" class="dialog-form" method="dialog">
+      <div class="dialog-head">
+        <h3 id="dialog-log-title" class="dialog-title">실행 기록 추가</h3>
+        <button type="button" class="btn btn-small btn-outline" data-close-dialog="dialog-log">닫기</button>
+      </div>
+      <label class="field-block">
+        <span class="field-label">대상 할 일 *</span>
+        <select id="log-input-todo" required></select>
+      </label>
+      <div class="field-grid-2">
+        <label class="field-block">
+          <span class="field-label">시작 시각 (KST) *</span>
+          <input type="datetime-local" id="log-input-start" required />
+        </label>
+        <label class="field-block">
+          <span class="field-label">종료 시각 (KST) *</span>
+          <input type="datetime-local" id="log-input-end" required />
+        </label>
+      </div>
+      <label class="field-block">
+        <span class="field-label">실제 소요 시간 (분) *</span>
+        <input type="number" id="log-input-actual" min="0" step="1" required />
+      </label>
+      <label class="field-block">
+        <span class="field-label">막힘 사유 (없으면 비워 두세요 — NULL 저장)</span>
+        <input type="text" id="log-input-blocker" placeholder="막힘이 없다면 비워 둡니다" />
+      </label>
+      <label class="field-block">
+        <span class="field-label">실행 메모</span>
+        <textarea id="log-input-note" rows="2" placeholder="실제 수행 결과 또는 확인 내용"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" data-close-dialog="dialog-log">취소</button>
+        <button type="submit" class="btn btn-primary-cta">실행 기록 저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

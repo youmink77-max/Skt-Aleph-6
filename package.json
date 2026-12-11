@@ -1,0 +1,11 @@
+{
+  "name": "skt-aleph-6-pds-diary",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "T06 · Plan-Do-See 다이어리 1 — GitHub Pages + Supabase PostgreSQL",
+  "scripts": {
+    "test": "node --test tests/pds-engine.test.mjs",
+    "qa": "node qa/verify_t06.mjs"
+  }
+}
